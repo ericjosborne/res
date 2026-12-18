@@ -1,0 +1,79 @@
+# stata3: one self-contained do-file per table and figure of the main text
+
+Each file here reproduces one table or figure of the paper (draft 3, main text) on its own. No file calls
+another do-file, sets globals elsewhere, or needs a data set built by another file: every file reads the raw
+CPS extract and the minimum wage CSVs, builds the cells and the stacked event file it needs, runs the estimates,
+and writes its output. The data-building steps are therefore repeated word for word in each file; a reader can
+follow any one file from top to bottom.
+
+## Before running
+
+1. Set Stata's working directory to `minwage/` (File > Change Working Directory...). Paths in the files are
+   relative to it: `data/raw/monthly/cps_00091.csv` (the IPUMS extract, unzipped), `data/raw/minwage/*.csv`.
+2. Install the packages once: `ssc install reghdfe ftools grc1leg`. Figure 1, Figure 2 and Table 1 need none.
+3. Stata 16 or later. Reading the 1.4 GB extract needs several GB of memory.
+
+Outputs go to `output/stata3/`: tables as `.csv` laid out as in the paper (estimate with stars, standard error in
+parentheses; the same numbers are also printed to the Results window), figures as `.png`.
+
+## Files
+
+| Paper item | File | Notes |
+|---|---|---|
+| Figure 1 trends 1995-2025 | `fig01_trends.do` | the only file that uses years before 2010 |
+| Figure 2 effective minimum and the state event calendar | `fig02_minwage.do` | teen population weights from the CPS |
+| Table 1 means in the year before the event | `tab01_means.do` | event units vs clean controls, three age groups |
+| Table 2 wages and weekly earnings | `tab02_wages.do` | stacked DiD with individual controls, earnings weights |
+| Figure 3 wage event study by age | `fig03_wage_eventstudy.do` | |
+| Table 3 school-work status | `tab03_schoolwork.do` | six outcomes x three age groups |
+| Figure 4 school-work event study by age | `fig04_schoolwork_eventstudy.do` | six panels |
+| Table 4 by family income | `tab04_income.do` | below / at or above $50,000 |
+| Figure 5 event study by family income | `fig05_income_eventstudy.do` | ages 16-19 |
+| Table 5 by sex | `tab05_sex.do` | |
+| Figure 6 event study by sex | `fig06_sex_eventstudy.do` | ages 16-19 |
+| Table 6 by race | `tab06_race.do` | non-Hispanic white vs all other |
+| Figure 7 event study by race | `fig07_race_eventstudy.do` | ages 16-19 |
+| Table 7 robustness | `tab07_robustness.do` | eleven variants incl. the state design and strict controls |
+
+The group tables (4-6) report all six outcomes; the paper's tables show the first four rows.
+
+## How each file is built
+
+Every file has the same first steps, numbered in the comments:
+
+1. **Teen file.** Ages 16-19, January 2010 - December 2025, from the raw extract: enrollment, employment, the four
+   school-work states, demographics, family income bracket, the ORG wage variables, and the geographic unit (the
+   56 counties with their own minimum wage are separate units; everyone else is in their state's remainder).
+2. **Events.** The 70 events from `unit_events.csv`: a rise of at least 5 percent after 36 quiet months, later
+   steps within 48 months folded in, event months January 2013 - January 2025, with each event's clean controls
+   (units in other states with no qualifying rise in the window).
+3. **Cells.** Means by unit x month x age (figures, Table 7) or unit x month x age x sex x race x income bracket
+   (the regression tables), weighted by the teens in the cell. A weighted regression on these cells equals the
+   person-level regression.
+4. **Stack.** For each event, its treated unit and its controls for the 84 months from 36 before to 47 after,
+   appended over events, with event x unit and event x month fixed effects and the event-time dummies.
+5. **Estimates.** Tables 2-6: `reghdfe y post, absorb(event_unit event_month age female race4 finc) cluster(state_fips)`.
+   Figures 3-7 and Table 7: `reghdfe y d_m3 d_m2 d_0 d_1 d_2 d_3, absorb(event_unit event_month) cluster(state_fips)`,
+   year -1 the base; the post-event average is `lincom (d_0 + d_1 + d_2 + d_3) / 4`.
+
+### Two time-savers that do not break self-containment
+
+Reading the extract and stacking the fine cells take a while, so a file saves the teen file as
+`data/clean/teens_stata3.dta` and the stacked files as `data/clean/stacked_stata3.dta` (unit x month x age) and
+`data/clean/stacked_controls_stata3.dta` (with the control categories), and reuses them when they already exist.
+Every file contains the code that builds them, so any file can be run first. Delete the `.dta` files to rebuild
+them (for instance after a new extract).
+
+## How these numbers relate to the paper's
+
+Tables 2-6 are the same specification as in the paper and should match to the third decimal. The event-study
+figures and Table 7 use the stacked regression with analytic state clustering; the paper computes the same
+relative-year effects event by event as differences of weighted means, weights events by their treated teen
+population, and uses a state block bootstrap. The estimates agree closely (the regression weights cells rather
+than events); the bootstrap standard errors are 10-30 percent larger than the clustered ones.
+
+Two rows of Table 7 are approximations of the paper's: "Equal weight per event" rescales each event block's
+weights to sum to one, and "Drop 2020-21" removes the pandemic months and the events whose base year or year 0
+falls entirely inside them.
+
+These files were written without access to Stata and have not been executed; syntax was kept to plain commands.

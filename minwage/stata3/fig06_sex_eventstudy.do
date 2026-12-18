@@ -1,0 +1,200 @@
+*==============================================================================
+* fig06_sex_eventstudy.do -- Figure 6: event-time effects on the school-work shares by sex, ages 16-19.
+*
+*   This file stands alone: it reads the raw data, builds everything it needs, and writes the output.
+*   Before running:  set Stata's working directory to the minwage/ folder (File > Change Working Directory...)
+*                    and, once, install the packages:  ssc install reghdfe ftools grc1leg
+*   Output: output/stata3/fig06_sex_eventstudy.png
+*==============================================================================
+version 16
+clear all
+set more off
+capture mkdir "output"
+capture mkdir "output/stata3"
+capture mkdir "data/clean"
+
+*------------------------------------------------------------------------------
+* Step 1. The teen file: CPS basic monthly, ages 16-19, January 2010 - December 2025, one row per person-month.
+*   Reading the 1.4 GB extract takes several minutes, so the result is saved as data/clean/teens_stata3.dta and
+*   reused when it already exists.  Delete that file to rebuild it from the raw extract.
+*------------------------------------------------------------------------------
+capture confirm file "data/clean/teens_stata3.dta"
+if _rc != 0 {
+    import delimited "data/raw/monthly/cps_00091.csv", clear varnames(1) case(lower)
+    keep if inrange(age, 16, 19) & inrange(year, 2010, 2025)
+    drop if schlcoll == 0                                    // not asked the school question
+    gen ym = year * 12 + month - 1                           // month counter (January 2010 = 24120), to count months between dates
+
+    * school and work
+    gen enrolled = inrange(schlcoll, 1, 4)                   // attended school or college last week
+    gen employed = inlist(empstat, 10, 12)                   // at work, or has a job but was absent
+    gen inlf     = labforce == 2                             // employed or unemployed
+    gen enr_emp  = enrolled * employed                       // the four school-work states
+    gen enr_only = enrolled * (1 - employed)
+    gen emp_only = (1 - enrolled) * employed
+    gen neither  = (1 - enrolled) * (1 - employed)
+    gen hours    = cond(employed == 0, 0, cond(uhrsworkt < 997, uhrsworkt, .))   // usual weekly hours, 0 if not working
+
+    * demographics
+    gen female   = sex == 2
+    gen black    = race == 200
+    gen hispanic = inrange(hispan, 1, 899)
+    gen white    = race == 100 & hispanic == 0               // non-Hispanic white
+    gen race4    = cond(hispanic, 3, cond(black, 2, cond(white, 1, 4)))   // 1 white, 2 Black, 3 Hispanic, 4 other
+    gen finc     = cond(faminc < 900, faminc, 999)           // family income bracket code; 999 = not reported
+    gen lowinc   = faminc <= 740                             // family income below $50,000
+    gen highinc  = inrange(faminc, 820, 899)                 // family income $50,000 or more
+
+    * wages: outgoing rotation groups only (a quarter of the sample), with the earnings weight
+    gen org = eligorg == 1
+    capture confirm variable hourwage2                       // newer IPUMS extracts split the wage variables in two
+    if _rc == 0 {
+        replace hourwage = hourwage2 if hourwage >= 999 & hourwage2 < 999
+        replace earnweek = earnweek2 if earnweek >= 9999 & earnweek2 < 999999
+    }
+    gen hourwage_c   = cond(hourwage < 999, hourwage, .)     // hourly wage; 999.99 means not applicable
+    gen earnweek_c   = cond(earnweek < 9999, earnweek, .)    // usual weekly earnings; 9999.99 means not applicable
+    gen log_wage     = ln(hourwage_c) if org == 1 & paidhour == 2 & hourwage_c > 0   // hourly-paid workers
+    gen log_earnweek = ln(earnweek_c) if org == 1 & earnweek_c > 0                   // all workers
+
+    * geography: a county with its own minimum wage is its own unit; everyone else belongs to the rest of their state
+    preserve
+        import delimited "data/raw/minwage/unit_mw_monthly.csv", clear varnames(1)
+        keep if kind == "county"
+        keep unit
+        duplicates drop
+        levelsof unit, local(county_units)                   // the 56 county codes
+    restore
+    gen long geo = statefip                                  // default: the state remainder, coded by state FIPS
+    foreach c of local county_units {
+        replace geo = `c' if county == `c'                   // the county, coded by its 5-digit FIPS
+    }
+    rename statefip state_fips
+    rename wtfinl weight
+    gen band = cond(age <= 17, 1, 2)                         // 1 = ages 16-17, 2 = ages 18-19
+
+    keep year month ym state_fips geo age band weight earnwt female black hispanic white race4 finc lowinc highinc ///
+         enrolled employed inlf hours enr_emp enr_only emp_only neither org hourwage_c log_wage log_earnweek
+    compress
+    save "data/clean/teens_stata3.dta", replace
+}
+
+*------------------------------------------------------------------------------
+* Step 2. The events.  unit_events.csv (one row per event) lists every rise of at least 5 percent in a unit's minimum
+*   wage after 36 months without one, with later steps inside 48 months folded into the same event, and the event's
+*   clean controls: units in other states with no qualifying rise during the window.  Keep events from January 2013
+*   (36 months of pre-period inside the data) to January 2025 (12 months of post-period); events whose unit has no
+*   CPS teens drop out when the data are stacked.  That leaves the 70 events of the paper.
+*------------------------------------------------------------------------------
+import delimited "data/raw/minwage/unit_events.csv", clear varnames(1) bindquote(strict)
+keep if pct_window >= 0.05 & event_ym >= "2013-01" & event_ym <= "2025-01"
+gen ym = real(substr(event_ym, 1, 4)) * 12 + real(substr(event_ym, 6, 2)) - 1    // the same month counter as the teen file
+keep event_id unit state_fips source event_ym ym pct_window controls controls_strict
+sort ym unit
+tempfile events
+save `events'
+
+*------------------------------------------------------------------------------
+* Step 3. Cells: average the outcomes within groups of teens.
+*   Averaging within unit x month x single year of age and weighting each cell by its number of teens (the sum of the
+*   person weights) gives the same estimates as running on the person-month rows, and the files are far smaller.
+*   Wage outcomes use the earnings weight and only the outgoing rotation groups.
+*------------------------------------------------------------------------------
+use "data/clean/teens_stata3.dta", clear
+gen grp = cond(female == 1, 1, 2)                           // 1 = girls, 2 = boys
+preserve
+    keep if org == 1
+    collapse (mean) log_wage log_earnweek (rawsum) nw = earnwt [pw = earnwt], by(geo ym age grp)
+    tempfile wagecells
+    save `wagecells'
+restore
+collapse (mean) enrolled employed enr_emp enr_only emp_only neither (rawsum) n = weight (first) state_fips [pw = weight], by(geo ym age grp)
+merge 1:1 geo ym age grp using `wagecells', nogen
+gen band = cond(age <= 17, 1, 2)                             // 1 = ages 16-17, 2 = ages 18-19
+tempfile cells
+save `cells'
+
+*------------------------------------------------------------------------------
+* Step 4. Stack: for each event keep its treated unit and its clean controls for the 84 months from 36 before to
+*   47 after the event month, tag the rows with the event number, and append the blocks.  A control unit can serve
+*   several events, so it appears once in each of their blocks.
+*------------------------------------------------------------------------------
+use `events', clear
+local n_events = _N
+forvalues i = 1/`n_events' {
+    use in `i' using `events', clear                          // the i-th event
+    local ev   = event_id[1]
+    local unit = unit[1]
+    local t0   = ym[1]                                       // its event month
+    local ctrl = controls[1]                                 // its clean control units, a list of unit codes
+    use `cells', clear
+    gen keep = geo == `unit'
+    foreach c of local ctrl {
+        replace keep = 1 if geo == `c'
+    }
+    keep if keep == 1 & inrange(ym - `t0', -36, 47)
+    drop keep
+    gen event_id = `ev'
+    gen ev_month = `t0'
+    gen treated  = geo == `unit'
+    gen relyear  = floor((ym - `t0') / 12)                   // -3 .. 3: year -1 is the twelve months before the increase
+    tempfile block`i'
+    save `block`i''
+}
+use `block1', clear
+forvalues i = 2/`n_events' {
+    append using `block`i''
+}
+bysort event_id: egen has_treated = max(treated)
+drop if has_treated == 0                                     // events whose unit has no CPS teens (county not identified)
+drop has_treated
+gen post = treated * (relyear >= 0)                          // the regressor of the stacked DiD
+gen d_m3 = treated * (relyear == -3)                         // event-time dummies for the event studies; year -1 is the base
+gen d_m2 = treated * (relyear == -2)
+gen d_0  = treated * (relyear == 0)
+gen d_1  = treated * (relyear == 1)
+gen d_2  = treated * (relyear == 2)
+gen d_3  = treated * (relyear == 3)
+egen event_unit  = group(event_id geo)                       // event x unit fixed effect
+egen event_month = group(event_id ym)                        // event x month fixed effect
+compress
+
+*------------------------------------------------------------------------------
+* Step 5. Event studies: regress each outcome on the six event-time dummies with event x unit and event x month
+*   fixed effects, weighted by cell size, standard errors clustered by state.  Each coefficient is the effect in
+*   that relative year compared with year -1.  (The paper's figures compute the same effects event by event as differences of means and use a state block bootstrap; the two agree closely.)
+*------------------------------------------------------------------------------
+tempfile coefs
+postfile C str20 outcome int series int k double b double se using `coefs', replace
+foreach y in enr_emp enr_only emp_only neither enrolled employed {
+    foreach g in 1 2 {
+        local sample "grp == `g'"                                   // all ages 16-19, one group at a time
+        reghdfe `y' d_m3 d_m2 d_0 d_1 d_2 d_3 [aw = n] if `sample', absorb(event_unit event_month) cluster(state_fips)
+        post C ("`y'") (`g') (-3) (_b[d_m3]) (_se[d_m3])
+        post C ("`y'") (`g') (-2) (_b[d_m2]) (_se[d_m2])
+        post C ("`y'") (`g') (-1) (0) (0)                  // the base year
+        post C ("`y'") (`g') (0)  (_b[d_0])  (_se[d_0])
+        post C ("`y'") (`g') (1)  (_b[d_1])  (_se[d_1])
+        post C ("`y'") (`g') (2)  (_b[d_2])  (_se[d_2])
+        post C ("`y'") (`g') (3)  (_b[d_3])  (_se[d_3])
+    }
+}
+postclose C
+
+use `coefs', clear
+gen lo = b - 1.96 * se                                       // 95 percent interval
+gen hi = b + 1.96 * se
+gen kk = k + 0.15 * (series - 1.5)                      // nudge the series apart so the bars do not overlap
+local i = 0
+foreach y in enr_emp enr_only emp_only neither enrolled employed {
+    local ++i
+    local ptitle : word `i' of "Enrolled and employed" "Enrolled only" "Employed only" "Neither enrolled nor employed" "Enrolled" "Employed"
+    twoway (rcap lo hi kk if outcome == "`y'" & series == 1, lcolor(navy)) (scatter b kk if outcome == "`y'" & series == 1, mcolor(navy)) ///
+           (rcap lo hi kk if outcome == "`y'" & series == 2, lcolor(maroon)) (scatter b kk if outcome == "`y'" & series == 2, mcolor(maroon)), ///
+        yline(0, lcolor(black)) xline(-0.5, lcolor(gs12)) xlabel(-3(1)3) title("`ptitle'", size(medsmall)) ///
+        xtitle("Years relative to the increase (base: year -1)") ytitle("Effect (share)") ///
+        legend(order(2 "Girls" 4 "Boys") rows(1) size(small)) name(p`i', replace)
+}
+grc1leg p1 p2 p3 p4 p5 p6, cols(3) title("School-work status by sex, ages 16-19: event-time effects, 95% intervals", size(small))
+* grc1leg (ssc install grc1leg) puts one legend under the panels.  Without it use:  graph combine p1 p2 p3 p4 p5 p6, cols(3)
+graph export "output/stata3/fig06_sex_eventstudy.png", replace width(2000)

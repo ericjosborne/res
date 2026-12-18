@@ -1,0 +1,121 @@
+*==============================================================================
+* fig02_minwage.do -- Figure 2: the population-weighted effective minimum wage and the calendar of state events, 2010-2025.
+*
+*   This file stands alone: it reads the raw data, builds everything it needs, and writes the output.
+*   Before running:  set Stata's working directory to the minwage/ folder (File > Change Working Directory...)
+*                    and, once, install the packages:  (no user-written packages needed)
+*   Output: output/stata3/fig02_minwage.png
+*==============================================================================
+version 16
+clear all
+set more off
+capture mkdir "output"
+capture mkdir "output/stata3"
+capture mkdir "data/clean"
+
+*------------------------------------------------------------------------------
+* Step 1. The teen file: CPS basic monthly, ages 16-19, January 2010 - December 2025, one row per person-month.
+*   Reading the 1.4 GB extract takes several minutes, so the result is saved as data/clean/teens_stata3.dta and
+*   reused when it already exists.  Delete that file to rebuild it from the raw extract.
+*------------------------------------------------------------------------------
+capture confirm file "data/clean/teens_stata3.dta"
+if _rc != 0 {
+    import delimited "data/raw/monthly/cps_00091.csv", clear varnames(1) case(lower)
+    keep if inrange(age, 16, 19) & inrange(year, 2010, 2025)
+    drop if schlcoll == 0                                    // not asked the school question
+    gen ym = year * 12 + month - 1                           // month counter (January 2010 = 24120), to count months between dates
+
+    * school and work
+    gen enrolled = inrange(schlcoll, 1, 4)                   // attended school or college last week
+    gen employed = inlist(empstat, 10, 12)                   // at work, or has a job but was absent
+    gen inlf     = labforce == 2                             // employed or unemployed
+    gen enr_emp  = enrolled * employed                       // the four school-work states
+    gen enr_only = enrolled * (1 - employed)
+    gen emp_only = (1 - enrolled) * employed
+    gen neither  = (1 - enrolled) * (1 - employed)
+    gen hours    = cond(employed == 0, 0, cond(uhrsworkt < 997, uhrsworkt, .))   // usual weekly hours, 0 if not working
+
+    * demographics
+    gen female   = sex == 2
+    gen black    = race == 200
+    gen hispanic = inrange(hispan, 1, 899)
+    gen white    = race == 100 & hispanic == 0               // non-Hispanic white
+    gen race4    = cond(hispanic, 3, cond(black, 2, cond(white, 1, 4)))   // 1 white, 2 Black, 3 Hispanic, 4 other
+    gen finc     = cond(faminc < 900, faminc, 999)           // family income bracket code; 999 = not reported
+    gen lowinc   = faminc <= 740                             // family income below $50,000
+    gen highinc  = inrange(faminc, 820, 899)                 // family income $50,000 or more
+
+    * wages: outgoing rotation groups only (a quarter of the sample), with the earnings weight
+    gen org = eligorg == 1
+    capture confirm variable hourwage2                       // newer IPUMS extracts split the wage variables in two
+    if _rc == 0 {
+        replace hourwage = hourwage2 if hourwage >= 999 & hourwage2 < 999
+        replace earnweek = earnweek2 if earnweek >= 9999 & earnweek2 < 999999
+    }
+    gen hourwage_c   = cond(hourwage < 999, hourwage, .)     // hourly wage; 999.99 means not applicable
+    gen earnweek_c   = cond(earnweek < 9999, earnweek, .)    // usual weekly earnings; 9999.99 means not applicable
+    gen log_wage     = ln(hourwage_c) if org == 1 & paidhour == 2 & hourwage_c > 0   // hourly-paid workers
+    gen log_earnweek = ln(earnweek_c) if org == 1 & earnweek_c > 0                   // all workers
+
+    * geography: a county with its own minimum wage is its own unit; everyone else belongs to the rest of their state
+    preserve
+        import delimited "data/raw/minwage/unit_mw_monthly.csv", clear varnames(1)
+        keep if kind == "county"
+        keep unit
+        duplicates drop
+        levelsof unit, local(county_units)                   // the 56 county codes
+    restore
+    gen long geo = statefip                                  // default: the state remainder, coded by state FIPS
+    foreach c of local county_units {
+        replace geo = `c' if county == `c'                   // the county, coded by its 5-digit FIPS
+    }
+    rename statefip state_fips
+    rename wtfinl weight
+    gen band = cond(age <= 17, 1, 2)                         // 1 = ages 16-17, 2 = ages 18-19
+
+    keep year month ym state_fips geo age band weight earnwt female black hispanic white race4 finc lowinc highinc ///
+         enrolled employed inlf hours enr_emp enr_only emp_only neither org hourwage_c log_wage log_earnweek
+    compress
+    save "data/clean/teens_stata3.dta", replace
+}
+
+*------------------------------------------------------------------------------
+* Step 2. Teen population by state (sum of the person weights over 2010-2025; only the relative sizes matter).
+*------------------------------------------------------------------------------
+use "data/clean/teens_stata3.dta", clear
+collapse (sum) teenpop = weight, by(state_fips)
+tempfile pop
+save `pop'
+
+*------------------------------------------------------------------------------
+* Step 3. The effective state minimum (the larger of the state and federal rates), averaged over states with teen
+*   population weights, by year.
+*------------------------------------------------------------------------------
+import delimited "data/raw/minwage/state_mw_monthly.csv", clear varnames(1)
+gen year = real(substr(ym, 1, 4))
+keep if inrange(year, 2010, 2025)
+merge m:1 state_fips using `pop', keep(match) nogen
+collapse (mean) mw [pw = teenpop], by(year)
+tempfile mwyear
+save `mwyear'
+
+*------------------------------------------------------------------------------
+* Step 4. The state event calendar: state-driven rises of at least 5 percent after 36 quiet months (the state
+*   design's event list; the federal rises of 2007-09 are excluded).  Counted by the year of the first step.
+*------------------------------------------------------------------------------
+import delimited "data/raw/minwage/mw_events.csv", clear varnames(1) bindquote(strict)
+gen year = real(substr(event_ym, 1, 4))
+keep if federal_induced == 0 & pct_window >= 0.05 & inrange(year, 2010, 2025)
+collapse (count) events = event_id, by(year)
+merge 1:1 year using `mwyear', nogen
+replace events = 0 if missing(events)
+
+*------------------------------------------------------------------------------
+* Step 5. Plot: bars = events (right axis), line = the minimum wage (left axis).
+*------------------------------------------------------------------------------
+twoway (bar events year, yaxis(2) color(orange%40) barwidth(0.8)) ///
+       (connected mw year, lcolor(navy) mcolor(navy) lwidth(medthick)), ///
+    ytitle("Dollars") ytitle("Number of events", axis(2)) ylabel(0(1)8, axis(2)) xtitle("Year") xlabel(2010(2)2026) ///
+    legend(order(2 "Population-weighted effective minimum (\$)" 1 "Events (state increases of 5%+ after 3 quiet years)") rows(2) size(small) position(11) ring(0)) ///
+    title("Minimum wages and the event calendar, 2010-2025", size(medsmall))
+graph export "output/stata3/fig02_minwage.png", replace width(2000)

@@ -1,0 +1,163 @@
+*==============================================================================
+* tab01_means.do -- Table 1: means in the twelve months before the event, event units and their clean controls, 70 events.
+*
+*   This file stands alone: it reads the raw data, builds everything it needs, and writes the output.
+*   Before running:  set Stata's working directory to the minwage/ folder (File > Change Working Directory...)
+*                    and, once, install the packages:  (no user-written packages needed)
+*   Output: output/stata3/tab01_means.csv (also printed on the screen)
+*==============================================================================
+version 16
+clear all
+set more off
+capture mkdir "output"
+capture mkdir "output/stata3"
+capture mkdir "data/clean"
+
+*------------------------------------------------------------------------------
+* Step 1. The teen file: CPS basic monthly, ages 16-19, January 2010 - December 2025, one row per person-month.
+*   Reading the 1.4 GB extract takes several minutes, so the result is saved as data/clean/teens_stata3.dta and
+*   reused when it already exists.  Delete that file to rebuild it from the raw extract.
+*------------------------------------------------------------------------------
+capture confirm file "data/clean/teens_stata3.dta"
+if _rc != 0 {
+    import delimited "data/raw/monthly/cps_00091.csv", clear varnames(1) case(lower)
+    keep if inrange(age, 16, 19) & inrange(year, 2010, 2025)
+    drop if schlcoll == 0                                    // not asked the school question
+    gen ym = year * 12 + month - 1                           // month counter (January 2010 = 24120), to count months between dates
+
+    * school and work
+    gen enrolled = inrange(schlcoll, 1, 4)                   // attended school or college last week
+    gen employed = inlist(empstat, 10, 12)                   // at work, or has a job but was absent
+    gen inlf     = labforce == 2                             // employed or unemployed
+    gen enr_emp  = enrolled * employed                       // the four school-work states
+    gen enr_only = enrolled * (1 - employed)
+    gen emp_only = (1 - enrolled) * employed
+    gen neither  = (1 - enrolled) * (1 - employed)
+    gen hours    = cond(employed == 0, 0, cond(uhrsworkt < 997, uhrsworkt, .))   // usual weekly hours, 0 if not working
+
+    * demographics
+    gen female   = sex == 2
+    gen black    = race == 200
+    gen hispanic = inrange(hispan, 1, 899)
+    gen white    = race == 100 & hispanic == 0               // non-Hispanic white
+    gen race4    = cond(hispanic, 3, cond(black, 2, cond(white, 1, 4)))   // 1 white, 2 Black, 3 Hispanic, 4 other
+    gen finc     = cond(faminc < 900, faminc, 999)           // family income bracket code; 999 = not reported
+    gen lowinc   = faminc <= 740                             // family income below $50,000
+    gen highinc  = inrange(faminc, 820, 899)                 // family income $50,000 or more
+
+    * wages: outgoing rotation groups only (a quarter of the sample), with the earnings weight
+    gen org = eligorg == 1
+    capture confirm variable hourwage2                       // newer IPUMS extracts split the wage variables in two
+    if _rc == 0 {
+        replace hourwage = hourwage2 if hourwage >= 999 & hourwage2 < 999
+        replace earnweek = earnweek2 if earnweek >= 9999 & earnweek2 < 999999
+    }
+    gen hourwage_c   = cond(hourwage < 999, hourwage, .)     // hourly wage; 999.99 means not applicable
+    gen earnweek_c   = cond(earnweek < 9999, earnweek, .)    // usual weekly earnings; 9999.99 means not applicable
+    gen log_wage     = ln(hourwage_c) if org == 1 & paidhour == 2 & hourwage_c > 0   // hourly-paid workers
+    gen log_earnweek = ln(earnweek_c) if org == 1 & earnweek_c > 0                   // all workers
+
+    * geography: a county with its own minimum wage is its own unit; everyone else belongs to the rest of their state
+    preserve
+        import delimited "data/raw/minwage/unit_mw_monthly.csv", clear varnames(1)
+        keep if kind == "county"
+        keep unit
+        duplicates drop
+        levelsof unit, local(county_units)                   // the 56 county codes
+    restore
+    gen long geo = statefip                                  // default: the state remainder, coded by state FIPS
+    foreach c of local county_units {
+        replace geo = `c' if county == `c'                   // the county, coded by its 5-digit FIPS
+    }
+    rename statefip state_fips
+    rename wtfinl weight
+    gen band = cond(age <= 17, 1, 2)                         // 1 = ages 16-17, 2 = ages 18-19
+
+    keep year month ym state_fips geo age band weight earnwt female black hispanic white race4 finc lowinc highinc ///
+         enrolled employed inlf hours enr_emp enr_only emp_only neither org hourwage_c log_wage log_earnweek
+    compress
+    save "data/clean/teens_stata3.dta", replace
+}
+
+*------------------------------------------------------------------------------
+* Step 2. The events.  unit_events.csv (one row per event) lists every rise of at least 5 percent in a unit's minimum
+*   wage after 36 months without one, with later steps inside 48 months folded into the same event, and the event's
+*   clean controls: units in other states with no qualifying rise during the window.  Keep events from January 2013
+*   (36 months of pre-period inside the data) to January 2025 (12 months of post-period); events whose unit has no
+*   CPS teens drop out when the data are stacked.  That leaves the 70 events of the paper.
+*------------------------------------------------------------------------------
+import delimited "data/raw/minwage/unit_events.csv", clear varnames(1) bindquote(strict)
+keep if pct_window >= 0.05 & event_ym >= "2013-01" & event_ym <= "2025-01"
+gen ym = real(substr(event_ym, 1, 4)) * 12 + real(substr(event_ym, 6, 2)) - 1    // the same month counter as the teen file
+keep event_id unit state_fips source event_ym ym pct_window controls controls_strict
+sort ym unit
+tempfile events
+save `events'
+
+*------------------------------------------------------------------------------
+* Step 3. The pre-event sample: for each event, the teens in its unit (event = 1) and in its clean controls
+*   (event = 0) during the twelve months before the event month; the blocks are appended.  A teen in a control
+*   unit can appear in several events' blocks, so the control counts exceed the number of teen-months in the data.
+*------------------------------------------------------------------------------
+use `events', clear
+local n_events = _N
+forvalues i = 1/`n_events' {
+    use in `i' using `events', clear
+    local unit = unit[1]
+    local t0   = ym[1]
+    local ctrl = controls[1]
+    use "data/clean/teens_stata3.dta", clear
+    keep if inrange(ym - `t0', -12, -1)                      // the twelve months before the event
+    gen event = .
+    replace event = 1 if geo == `unit'                       // the event unit
+    foreach c of local ctrl {
+        replace event = 0 if geo == `c'                      // its clean controls
+    }
+    keep if !missing(event)
+    tempfile block`i'
+    save `block`i''
+}
+use `block1', clear
+forvalues i = 2/`n_events' {
+    append using `block`i''
+}
+
+*------------------------------------------------------------------------------
+* Step 4. Weighted means, one column per (age group, event/control).  Person weights, except the hourly wage, which
+*   is the earnings-weighted mean among hourly-paid workers in the outgoing rotation groups.  The last row counts
+*   person-months.
+*------------------------------------------------------------------------------
+tempfile means
+postfile M int row str20 variable str16 column double value using `means', replace
+local vars "enrolled employed inlf enr_emp enr_only emp_only neither hours hourwage_c female black hispanic"
+foreach a in 1 2 3 {
+    foreach e in 1 0 {
+        local sample = cond(`a' == 3, "band <= 2", "band == `a'") + " & event == `e'"
+        local col    = cond(`e' == 1, "event_", "control_") + cond(`a' == 1, "1617", cond(`a' == 2, "1819", "1619"))
+        local row = 0
+        foreach v of local vars {
+            local ++row
+            if "`v'" == "hourwage_c" {
+                summarize hourwage_c [aw = earnwt] if `sample' & !missing(log_wage)
+            }
+            else {
+                summarize `v' [aw = weight] if `sample'
+            }
+            post M (`row') ("`v'") ("`col'") (r(mean))
+        }
+        count if `sample'
+        post M (`=`row' + 1') ("person_months") ("`col'") (r(N))
+    }
+}
+postclose M
+
+*------------------------------------------------------------------------------
+* Step 5. Lay the table out as in the paper and save it.
+*------------------------------------------------------------------------------
+use `means', clear
+reshape wide value, i(row variable) j(column) string
+rename value* *
+order row variable event_1617 control_1617 event_1819 control_1819 event_1619 control_1619
+format event_* control_* %12.3f
+list variable event_1617 control_1617 event_1819 control_1819 event_1619 control_1619, noobs
+export delimited using "output/stata3/tab01_means.csv", replace

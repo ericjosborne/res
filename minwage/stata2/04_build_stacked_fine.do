@@ -26,7 +26,7 @@ local N = _N
 tempfile stack
 local first = 1
 forvalues i = 1/`N' {
-    use "$CLEAN/events2.dta" in `i', clear
+    use in `i' using "$CLEAN/events2.dta", clear
     local ev   = event_id[1]
     local u    = unit[1]
     local t0   = ym[1]
