@@ -28,6 +28,7 @@ ap.add_argument("--treated", default="all", help="all | nolocal (identified coun
 ap.add_argument("--B", type=int, default=199); ap.add_argument("--equal", action="store_true", help="equal weight per event (default: treated teen population)")
 ap.add_argument("--ses", default=None, help="rel_low | rel_high: family income below / at or above the within-year weighted median category among 16-19 year olds (missing excluded); rel_q1..rel_q4: within-year weighted quartiles; rel_t1..rel_t3: terciles")
 ap.add_argument("--query", default=None); ap.add_argument("--tag", default=None); ap.add_argument("--min_post", type=int, default=12, help="events need this many post months in the data")
+ap.add_argument("--placebo_reps", type=int, default=0, help="placebo check: this many draws in which every event is reassigned to one of its own clean control units (a unit in another state, untreated in the window), keeping the event dates, the window, the remaining controls and the weights; writes <tag>_placebo.csv with the post- and pre-period averages of each draw")
 a = ap.parse_args()
 
 d = pd.read_csv(CLEAN / "cps_monthly_1624.csv.gz", usecols=lambda c: c in {"year", "month", "ym", "state_fips", "county", "weight", "earnwt", "age", "female", "black", "hispanic", "white", "foreign_born", "faminc", "relate",
@@ -156,6 +157,13 @@ for b in range(a.B):
 se = np.nanstd(np.array([x[0] for x in draws]), axis=0); se_post = np.nanstd([x[1] for x in draws]); se_pre = np.nanstd([x[2] for x in draws])
 
 tag = a.tag or f"mw_{a.ages[0]}{a.ages[1]}_{y}_{a.events}" + ("" if a.controls == "clean" else f"_{a.controls}") + ("" if a.treated == "all" else f"_{a.treated}") + ("_eq" if a.equal else "")
+if a.placebo_reps:
+    prng = np.random.default_rng(20260918); E0 = E.copy(); P = []
+    for r in range(a.placebo_reps):
+        fake = [int(prng.choice(L)) for L in E0.ctrl_list]                                        # one clean control per event stands in for the treated unit
+        E = E0.copy(); E["unit"] = fake; E["ctrl_list"] = [[s for s in L if s != f] for L, f in zip(E0.ctrl_list, fake)]
+        o, w_ = event_effects(full); _, pp, qq = aggregate(o, w_); P.append((r, pp, qq))
+    E = E0; pd.DataFrame(P, columns=["rep", "post_avg", "pre_avg"]).to_csv(TAB / f"{tag}_placebo.csv", index=False)
 Ev = pd.DataFrame({"k": K, "estimate": est, "se": se}); Ev.to_csv(TAB / f"{tag}_event.csv", index=False)
 n_ev = int((~np.isnan(out[K.index(0)])).sum())
 S = pd.DataFrame({"post_avg": [post], "se": [se_post], "pre_avg": [pre], "se_pre": [se_pre], "n_events": [n_ev], "n_obs": [len(dT)]}); S.to_csv(TAB / f"{tag}_simple.csv", index=False)
