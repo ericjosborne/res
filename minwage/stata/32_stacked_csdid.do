@@ -49,7 +49,7 @@ save `cells'
 tempfile stack
 local first = 1
 forvalues i = 1/`N' {
-    use `events' in `i', clear
+    use in `i' using `events', clear
     local ev = event_id[1]
     local u = unit[1]
     local t0 = ym_idx[1]
