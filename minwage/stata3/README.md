@@ -8,10 +8,14 @@ follow any one file from top to bottom.
 
 ## Before running
 
-1. Set Stata's working directory to `minwage/` (File > Change Working Directory...). Paths in the files are
-   relative to it: `data/raw/monthly/cps_00091.csv` (the IPUMS extract, unzipped), `data/raw/minwage/*.csv`.
-2. Install the packages once: `ssc install reghdfe ftools grc1leg`. Figure 1, Figure 2 and Table 1 need none.
-3. Stata 16 or later. Reading the 1.4 GB extract needs several GB of memory.
+1. Get the CPS extract. It is 1.4 GB, too large for GitHub, so it is not in the repository and the folder it
+   belongs in is git-ignored. Download `cps_00091.csv.gz` from the release
+   https://github.com/ericjosborne/res/releases/tag/data-cps-monthly, unzip it, create the folder
+   `minwage/data/raw/monthly/` and save the file there as `cps_00091.csv`. (Each do-file creates the folder and
+   stops with this instruction if the file is missing.) The minimum wage CSVs in `data/raw/minwage/` are in the repository.
+2. Set Stata's working directory to `minwage/` (File > Change Working Directory...). All paths are relative to it.
+3. Install the packages once: `ssc install reghdfe ftools grc1leg`. Figure 1, Figure 2 and Table 1 need none.
+4. Stata 16 or later. Reading the 1.4 GB extract needs several GB of memory.
 
 Outputs go to `output/stata3/`: tables as `.csv` laid out as in the paper (estimate with stars, standard error in
 parentheses; the same numbers are also printed to the Results window), figures as `.png`.

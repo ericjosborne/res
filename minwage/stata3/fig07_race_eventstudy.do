@@ -20,6 +20,14 @@ capture mkdir "data/clean"
 *------------------------------------------------------------------------------
 capture confirm file "data/clean/teens_stata3.dta"
 if _rc != 0 {
+    capture mkdir "data/raw/monthly"
+    capture confirm file "data/raw/monthly/cps_00091.csv"
+    if _rc != 0 {
+        display as error "The CPS extract is missing.  It is too large for GitHub, so it is not in the repository."
+        display as error "Download cps_00091.csv.gz from https://github.com/ericjosborne/res/releases/tag/data-cps-monthly,"
+        display as error "unzip it, and save it as  minwage/data/raw/monthly/cps_00091.csv  (the folder was just created for you)."
+        exit 601
+    }
     import delimited "data/raw/monthly/cps_00091.csv", clear varnames(1) case(lower)
     keep if inrange(age, 16, 19) & inrange(year, 2010, 2025)
     drop if schlcoll == 0                                    // not asked the school question
