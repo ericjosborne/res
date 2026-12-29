@@ -38,6 +38,8 @@ parentheses; the same numbers are also printed to the Results window), figures a
 | Table 6 by race | `tab06_race.do` | non-Hispanic white vs all other |
 | Figure 7 event study by race | `fig07_race_eventstudy.do` | ages 16-19 |
 | Table 7 robustness | `tab07_robustness.do` | eleven variants incl. the state design and strict controls |
+| Appendix: leave-one-state-out | `figL_leave_one_state_out.do` | the main estimates with each of the 31 treated states dropped |
+| Appendix: placebo events | `figL_placebo_events.do` | each event reassigned to one of its clean controls, 500 draws; permutation p-values |
 
 The group tables (4-6) report all six outcomes; the paper's tables show the first four rows.
 
@@ -79,5 +81,9 @@ than events); the bootstrap standard errors are 10-30 percent larger than the cl
 Two rows of Table 7 are approximations of the paper's: "Equal weight per event" rescales each event block's
 weights to sum to one, and "Drop 2020-21" removes the pandemic months and the events whose base year or year 0
 falls entirely inside them.
+
+The placebo file writes out the paper's own estimator (equation 6: differences of weighted means by relative year,
+events weighted by treated teen population) as a short program, because it has to run a few thousand times; the
+leave-one-state-out file uses the regression, as Table 7 does.
 
 These files were written without access to Stata and have not been executed; syntax was kept to plain commands.
