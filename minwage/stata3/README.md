@@ -39,6 +39,7 @@ parentheses; the same numbers are also printed to the Results window), figures a
 | Figure 7 event study by race | `fig07_race_eventstudy.do` | ages 16-19 |
 | Table 7 robustness | `tab07_robustness.do` | eleven variants incl. the state design and strict controls |
 | Appendix: leave-one-state-out | `figL_leave_one_state_out.do` | the main estimates with each of the 31 treated states dropped |
+| Appendix: Figure 6 re-based | `figA_sex_rebased.do` | the by-sex event studies measured from the mean of years -3 to -1 instead of year -1; ages 16-19 and 16-17 |
 | Appendix: placebo events | `figL_placebo_events.do` | each event reassigned to one of its clean controls, 500 draws; permutation p-values |
 
 The group tables (4-6) report all six outcomes; the paper's tables show the first four rows.

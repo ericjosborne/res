@@ -148,13 +148,23 @@ def aggregate(out, ew):
     return res, post, pre
 
 
+def rebase(out):
+    """The same event effects measured from the mean of the three pre-event years (-3, -2, -1) instead of year -1 alone."""
+    pre_rows = [K.index(k) for k in (-3, -2, -1)]
+    return out - np.nanmean(out[pre_rows], axis=0)
+
+
 full = {s: 1 for s in states}
-out, ew = event_effects(full); est, post, pre = aggregate(out, ew)
-rng = np.random.default_rng(20260913); draws = []
+out, ew = event_effects(full); est, post, pre = aggregate(out, ew); est_rb, post_rb, _ = aggregate(rebase(out), ew)
+rng = np.random.default_rng(20260913); draws = []; draws_rb = []
 for b in range(a.B):
     samp = rng.choice(states, size=len(states), replace=True); mult = {s: int((samp == s).sum()) for s in states}
-    o, w_ = event_effects(mult); draws.append(aggregate(o, w_))
+    o, w_ = event_effects(mult); draws.append(aggregate(o, w_)); draws_rb.append(aggregate(rebase(o), w_))
 se = np.nanstd(np.array([x[0] for x in draws]), axis=0); se_post = np.nanstd([x[1] for x in draws]); se_pre = np.nanstd([x[2] for x in draws])
+if a.B:
+    se_rb = np.nanstd(np.array([x[0] for x in draws_rb]), axis=0); se_post_rb = np.nanstd([x[1] for x in draws_rb])
+else:
+    se_rb = np.full(len(K), np.nan); se_post_rb = np.nan
 
 tag = a.tag or f"mw_{a.ages[0]}{a.ages[1]}_{y}_{a.events}" + ("" if a.controls == "clean" else f"_{a.controls}") + ("" if a.treated == "all" else f"_{a.treated}") + ("_eq" if a.equal else "")
 if a.placebo_reps:
@@ -165,6 +175,8 @@ if a.placebo_reps:
         o, w_ = event_effects(full); _, pp, qq = aggregate(o, w_); P.append((r, pp, qq))
     E = E0; pd.DataFrame(P, columns=["rep", "post_avg", "pre_avg"]).to_csv(TAB / f"{tag}_placebo.csv", index=False)
 Ev = pd.DataFrame({"k": K, "estimate": est, "se": se}); Ev.to_csv(TAB / f"{tag}_event.csv", index=False)
+pd.DataFrame({"k": K, "estimate": est_rb, "se": se_rb}).to_csv(TAB / f"{tag}_event_rebased.csv", index=False)   # base: mean of years -3 to -1
+pd.DataFrame({"post_avg": [post_rb], "se": [se_post_rb]}).to_csv(TAB / f"{tag}_simple_rebased.csv", index=False)
 n_ev = int((~np.isnan(out[K.index(0)])).sum())
 S = pd.DataFrame({"post_avg": [post], "se": [se_post], "pre_avg": [pre], "se_pre": [se_pre], "n_events": [n_ev], "n_obs": [len(dT)]}); S.to_csv(TAB / f"{tag}_simple.csv", index=False)
 BE = E[["event_id", "unit", "event_ym", "mw_before", "mw_end", "pct_window", "n_steps"]].copy()
