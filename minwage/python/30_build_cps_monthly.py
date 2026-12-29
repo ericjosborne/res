@@ -23,6 +23,10 @@ for ch in pd.read_csv(src, usecols=cols, chunksize=2_000_000):
                       "serial": ch.SERIAL, "weight": ch.WTFINL, "cpsidp": ch.CPSIDP, "mish": ch.MISH, "age": ch.AGE, "female": (ch.SEX == 2).astype(np.int8),
                       "black": (ch.RACE == 200).astype(np.int8), "hispanic": ch.HISPAN.between(1, 899).astype(np.int8), "white": ((ch.RACE == 100) & ~ch.HISPAN.between(1, 899)).astype(np.int8), "asian": ((ch.RACE == 651) & ~ch.HISPAN.between(1, 899)).astype(np.int8), "foreign_born": (ch.NATIVITY == 5).astype(np.int8),
                       "relate": ch.RELATE, "educ": ch.EDUC, "schlcoll": ch.SCHLCOLL})
+    hisp = ch.HISPAN.between(1, 899); d["race"] = ch.RACE
+    d["race5"] = np.select([hisp, ch.RACE == 100, ch.RACE.isin([200, 801]), ch.RACE.isin([651, 652, 803, 804, 809, 813])], [3, 1, 2, 4], 5).astype(np.int8)
+    # 1 white, 2 Black (incl. white-Black), 3 Hispanic (any race), 4 Asian or Pacific Islander (alone, with white, or with each other), 5 other
+    # (American Indian, other race, white-American Indian, two or more minority races, three or more races, unspecified multiracial)
     d["enrolled"] = ch.SCHLCOLL.between(1, 4).astype(np.int8); d.loc[ch.SCHLCOLL == 0, "enrolled"] = -1
     d["enr_hs"] = ch.SCHLCOLL.isin([1, 2]).astype(np.int8); d["enr_college"] = ch.SCHLCOLL.isin([3, 4]).astype(np.int8); d["enr_ft"] = ch.SCHLCOLL.isin([1, 3]).astype(np.int8)
     d["employed"] = ch.EMPSTAT.isin([10, 12]).astype(np.int8); d["atwork"] = (ch.EMPSTAT == 10).astype(np.int8)

@@ -31,7 +31,7 @@ ap.add_argument("--query", default=None); ap.add_argument("--tag", default=None)
 ap.add_argument("--placebo_reps", type=int, default=0, help="placebo check: this many draws in which every event is reassigned to one of its own clean control units (a unit in another state, untreated in the window), keeping the event dates, the window, the remaining controls and the weights; writes <tag>_placebo.csv with the post- and pre-period averages of each draw")
 a = ap.parse_args()
 
-d = pd.read_csv(CLEAN / "cps_monthly_1624.csv.gz", usecols=lambda c: c in {"year", "month", "ym", "state_fips", "county", "weight", "earnwt", "age", "female", "black", "hispanic", "white", "foreign_born", "faminc", "hhsize", "relate",
+d = pd.read_csv(CLEAN / "cps_monthly_1624.csv.gz", usecols=lambda c: c in {"year", "month", "ym", "state_fips", "county", "weight", "earnwt", "age", "female", "black", "hispanic", "white", "foreign_born", "faminc", "hhsize", "race5", "relate",
                                                                             "enrolled", "enr_hs", "enr_college", "enr_ft", "employed", "atwork", "inlf", "unemp", "hours", "hs_grad", "org", "hourwage", "paidhour", "earnweek", "hours_org"})
 if a.ses and a.ses.startswith("pov"):
     sys.path.insert(0, str(PF / "python")); from aelib import poverty_ratio

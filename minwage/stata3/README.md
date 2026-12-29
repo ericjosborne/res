@@ -37,8 +37,10 @@ parentheses; the same numbers are also printed to the Results window), figures a
 | Figure 5, alternative split | `fig05_income_eventstudy.do` | event studies by the $50,000 line, ages 16-19 |
 | Table 5 by sex | `tab05_sex.do` | |
 | Figure 6 event study by sex | `fig06_sex_eventstudy.do` | ages 16-19 |
-| Table 6 by race | `tab06_race.do` | non-Hispanic white vs all other |
-| Figure 7 event study by race | `fig07_race_eventstudy.do` | ages 16-19 |
+| Table 6 by race, five groups | `tab06_race5.do` | white, Black, Hispanic, Asian or Pacific Islander, other |
+| Table 6, alternative split | `tab06_race.do` | non-Hispanic white versus all other |
+| Figure 7 by race, five groups | `fig07_race5_eventstudy.do` | event studies for the five groups, ages 16-19 |
+| Figure 7, alternative split | `fig07_race_eventstudy.do` | white versus all other, ages 16-19 |
 | Table 7 robustness | `tab07_robustness.do` | eleven variants incl. the state design and strict controls |
 | Appendix: leave-one-state-out | `figL_leave_one_state_out.do` | the main estimates with each of the 31 treated states dropped |
 | Appendix: Figure 6 re-based | `figA_sex_rebased.do` | the by-sex event studies measured from the mean of years -3 to -1 instead of year -1; ages 16-19 and 16-17 |
@@ -88,6 +90,11 @@ falls entirely inside them.
 The placebo file writes out the paper's own estimator (equation 6: differences of weighted means by relative year,
 events weighted by treated teen population) as a short program, because it has to run a few thousand times; the
 leave-one-state-out file uses the regression, as Table 7 does.
+
+Race and ethnicity (Step 1 of every file) is in five groups: Hispanic of any race; then, among non-Hispanics, white
+alone; Black alone or white-Black; Asian or Pacific Islander alone, with white, or with each other; and other (American
+Indian, other race, white-American Indian, two or more minority races, three or more races, unspecified multiracial).
+The same five groups are the race fixed effects in every regression with controls.
 
 Poverty status (Step 1 of every file) is the midpoint of the CPS family income bracket divided by the Census
 weighted-average poverty threshold for a household of that size in that year, from `data/raw/poverty_thresholds.csv`

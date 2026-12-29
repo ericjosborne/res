@@ -17,7 +17,7 @@ AGES = {"1617": (16, 17), "1819": (18, 19), "1619": (16, 19)}
 OUTF = TAB / "mw_stacked_controls.csv"
 
 if "--tables" not in sys.argv:
-    d = pd.read_csv(CLEAN / "cps_monthly_1624.csv.gz", usecols=["year", "month", "ym", "state_fips", "county", "weight", "earnwt", "age", "female", "black", "hispanic", "white", "faminc", "hhsize", "hs_grad",
+    d = pd.read_csv(CLEAN / "cps_monthly_1624.csv.gz", usecols=["year", "month", "ym", "state_fips", "county", "weight", "earnwt", "age", "female", "black", "hispanic", "white", "race5", "faminc", "hhsize", "hs_grad",
                                                                  "enrolled", "employed", "org", "hourwage", "paidhour", "earnweek"])
     d = d[d.age.between(16, 19) & (d.year >= 2010)].copy(); d["county"] = d.county.fillna(0).astype(int)
     U = pd.read_csv(MW / "unit_mw_monthly.csv", usecols=["unit", "kind"]); county_units = set(U.unit[U.kind == "county"]); d["geo"] = np.where(d.county.isin(county_units), d.county, d.state_fips)
@@ -28,6 +28,7 @@ if "--tables" not in sys.argv:
     sys.path.insert(0, str(PF / "python")); from aelib import poverty_ratio
     pr = poverty_ratio(d); d["pov_below"] = (pr < 1).astype(int); d["pov_above"] = (pr >= 1).astype(int)   # official poverty threshold for the household's size
     d["pov200_below"] = (pr < 2).astype(int); d["pov200_above"] = (pr >= 2).astype(int)
+    for k, nm in enumerate(["r_white", "r_black", "r_hispanic", "r_asian", "r_other"], 1): d[nm] = (d.race5 == k).astype(int)   # five-group race (30_build)
     d["nohs_school"] = ((d.hs_grad == 0) & ((d.month <= 5) | (d.month >= 9))).astype(int)
     def wcuts(P):                                          # within-year cuts of the family income category among 16-19 year olds (missing excluded): each bracket goes to the side that brings the cumulative share closest to the target
         out = {}

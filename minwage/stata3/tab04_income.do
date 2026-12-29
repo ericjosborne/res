@@ -50,7 +50,19 @@ if _rc != 0 {
     gen black    = race == 200
     gen hispanic = inrange(hispan, 1, 899)
     gen white    = race == 100 & hispanic == 0               // non-Hispanic white
-    gen race4    = cond(hispanic, 3, cond(black, 2, cond(white, 1, 4)))   // 1 white, 2 Black, 3 Hispanic, 4 other
+    * race and ethnicity in five groups.  Hispanic of any race is Hispanic.  Among the rest: Asian and Pacific Islander
+    * codes, alone, with white, or with each other, count as Asian; white with one minority race goes to that minority;
+    * two or more minority races, three or more races, or an unspecified combination go to other.  IPUMS RACE codes:
+    * 100 white, 200 Black, 300 American Indian, 651 Asian, 652 Pacific Islander, 700 other race, 801-819 named
+    * combinations (801 white-Black, 803 white-Asian, 804 white-Pacific Islander, 809 Asian-Pacific Islander,
+    * 813 white-Asian-Pacific Islander), 820 and 830 unspecified multiracial.
+    gen race5 = 3 if hispanic == 1                                          // 3 Hispanic, any race
+    replace race5 = 1 if missing(race5) & race == 100                       // 1 non-Hispanic white
+    replace race5 = 2 if missing(race5) & inlist(race, 200, 801)            // 2 Black, including white-Black
+    replace race5 = 4 if missing(race5) & inlist(race, 651, 652, 803, 804, 809, 813)   // 4 Asian or Pacific Islander
+    replace race5 = 5 if missing(race5)                                     // 5 other
+    label define race5 1 "White" 2 "Black" 3 "Hispanic" 4 "Asian/PI" 5 "Other"
+    label values race5 race5
     gen finc     = cond(faminc < 900, faminc, 999)           // family income bracket code; 999 = not reported
     gen lowinc   = faminc <= 740                             // family income below $50,000
     gen highinc  = inrange(faminc, 820, 899)                 // family income $50,000 or more
@@ -101,7 +113,7 @@ if _rc != 0 {
     rename wtfinl weight
     gen band = cond(age <= 17, 1, 2)                         // 1 = ages 16-17, 2 = ages 18-19
 
-    keep year month ym state_fips geo age band weight earnwt female black hispanic white race4 finc lowinc highinc hhsize povratio poor ///
+    keep year month ym state_fips geo age band weight earnwt female black hispanic white race5 finc lowinc highinc hhsize povratio poor ///
          enrolled employed inlf hours enr_emp enr_only emp_only neither org hourwage_c log_wage log_earnweek
     compress
     save "data/clean/teens_stata3.dta", replace
@@ -124,7 +136,7 @@ save `events'
 
 *------------------------------------------------------------------------------
 * Step 3. Cells: average the outcomes within groups of teens.
-*   The cells are unit x month x age x sex x race x family-income bracket.  A regression on these cells, weighted by
+*   The cells are unit x month x age x sex x race/ethnicity (five groups) x family-income bracket.  A regression on these cells, weighted by
 *   the number of teens in each (the sum of the person weights), with fixed effects for the cell categories, is the
 *   same as the person-level regression with those dummies, because the regressors are constant within a cell.
 *   Wage outcomes use the earnings weight and only the outgoing rotation groups.
@@ -138,12 +150,12 @@ if _rc != 0 {
 }
 preserve
     keep if org == 1
-    collapse (mean) log_wage log_earnweek (rawsum) nw = earnwt [pw = earnwt], by(geo ym age female race4 finc)
+    collapse (mean) log_wage log_earnweek (rawsum) nw = earnwt [pw = earnwt], by(geo ym age female race5 finc)
     tempfile wagecells
     save `wagecells'
 restore
-collapse (mean) enrolled employed enr_emp enr_only emp_only neither (rawsum) n = weight (first) state_fips [pw = weight], by(geo ym age female race4 finc)
-merge 1:1 geo ym age female race4 finc using `wagecells', nogen
+collapse (mean) enrolled employed enr_emp enr_only emp_only neither (rawsum) n = weight (first) state_fips [pw = weight], by(geo ym age female race5 finc)
+merge 1:1 geo ym age female race5 finc using `wagecells', nogen
 gen band = cond(age <= 17, 1, 2)                             // 1 = ages 16-17, 2 = ages 18-19
 tempfile cells
 save `cells'
@@ -201,7 +213,7 @@ use "data/clean/stacked_controls_stata3.dta", clear
 
 *------------------------------------------------------------------------------
 * Step 5. The stacked difference-in-differences with individual controls: regress the cell mean on post x treated
-*   with event x unit and event x month fixed effects and fixed effects for age, sex, race/ethnicity and family
+*   with event x unit and event x month fixed effects and fixed effects for age, sex, race/ethnicity (five groups) and family
 *   income bracket, weighted by cell size, standard errors clustered by state.  The coefficient on post is the
 *   post-event average effect.  (A fixed effect for a characteristic that is constant within a subgroup, such as sex in
 *   the girls-only sample, simply drops out.)
@@ -217,7 +229,7 @@ foreach y in enr_emp enr_only emp_only neither enrolled employed {
             local sample = cond(`a' == 3, "band <= 2", "band == `a'")   // 3 = both age groups together
             local sample = "`sample' & " + cond(`g' == 1, "finc <= 740", "inrange(finc, 820, 899)")
             local ++row
-            reghdfe `y' post [aw = n] if `sample', absorb(event_unit event_month age female race4 finc) cluster(state_fips)
+            reghdfe `y' post [aw = n] if `sample', absorb(event_unit event_month age female race5 finc) cluster(state_fips)
             post R (`row') ("`y'") ("`g'") ("`a'") (_b[post]) (_se[post]) (e(N))
         }
     }
@@ -230,7 +242,8 @@ postclose R
 use `results', clear
 gen stars = cond(abs(b / se) > 2.576, "***", cond(abs(b / se) > 1.96, "**", cond(abs(b / se) > 1.645, "*", "")))
 gen cell  = string(b, "%7.3f") + stars + " (" + string(se, "%6.3f") + ")"      // estimate, stars, (standard error)
-replace grp = cond(grp == "1", "low", "high")
+replace grp = "low" if grp == "1"
+replace grp = "high" if grp == "2"
 list outcome grp ages b se stars n_cells, sepby(outcome) noobs
 gen col = grp + "_" + cond(ages == "1", "1617", cond(ages == "2", "1819", "1619"))
 keep row outcome col cell
