@@ -43,7 +43,11 @@ if _rc != 0 {
     gen enr_only = enrolled * (1 - employed)
     gen emp_only = (1 - enrolled) * employed
     gen neither  = (1 - enrolled) * (1 - employed)
-    gen hours    = cond(employed == 0, 0, cond(uhrsworkt < 997, uhrsworkt, .))   // usual weekly hours, 0 if not working
+    gen hours    = cond(employed == 0, 0, cond(uhrsworkt < 997, uhrsworkt, .))   // usual weekly hours, 0 if not working; missing if hours vary
+    gen hours_emp = hours if employed == 1                   // usual weekly hours among the employed
+    gen fulltime = employed * inlist(wkstat, 11, 12, 13, 21)          // employed and usually works 35+ hours (WKSTAT)
+    gen parttime = employed * inlist(wkstat, 14, 15, 22, 41, 42)      // employed and usually works under 35 hours
+    gen urban    = inlist(metro, 2, 3, 4) if inrange(metro, 1, 4)     // 1 = metropolitan area (central city, suburb or status unknown), 0 = outside a metropolitan area; missing if not identifiable
 
     * demographics
     gen female   = sex == 2
@@ -113,8 +117,8 @@ if _rc != 0 {
     rename wtfinl weight
     gen band = cond(age <= 17, 1, 2)                         // 1 = ages 16-17, 2 = ages 18-19
 
-    keep year month ym state_fips geo age band weight earnwt female black hispanic white race5 finc lowinc highinc hhsize povratio poor ///
-         enrolled employed inlf hours enr_emp enr_only emp_only neither org hourwage_c log_wage log_earnweek
+    keep year month ym state_fips geo age band weight earnwt female black hispanic white race5 finc lowinc highinc hhsize povratio poor metro urban ///
+         enrolled employed inlf hours hours_emp fulltime parttime enr_emp enr_only emp_only neither org hourwage_c log_wage log_earnweek
     compress
     save "data/clean/teens_stata3.dta", replace
 }

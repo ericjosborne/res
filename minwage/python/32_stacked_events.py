@@ -32,7 +32,7 @@ ap.add_argument("--placebo_reps", type=int, default=0, help="placebo check: this
 a = ap.parse_args()
 
 d = pd.read_csv(CLEAN / "cps_monthly_1624.csv.gz", usecols=lambda c: c in {"year", "month", "ym", "state_fips", "county", "weight", "earnwt", "age", "female", "black", "hispanic", "white", "foreign_born", "faminc", "hhsize", "race5", "relate",
-                                                                            "enrolled", "enr_hs", "enr_college", "enr_ft", "employed", "atwork", "inlf", "unemp", "hours", "hs_grad", "org", "hourwage", "paidhour", "earnweek", "hours_org"})
+                                                                            "enrolled", "enr_hs", "enr_college", "enr_ft", "employed", "atwork", "inlf", "unemp", "hours", "hours_emp", "fulltime", "parttime", "metro", "hs_grad", "org", "hourwage", "paidhour", "earnweek", "hours_org"})
 if a.ses and a.ses.startswith("pov"):
     sys.path.insert(0, str(PF / "python")); from aelib import poverty_ratio
     cut = 2.0 if a.ses.startswith("pov200") else 1.0; ratio = poverty_ratio(d)

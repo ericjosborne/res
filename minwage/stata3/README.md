@@ -30,7 +30,9 @@ parentheses; the same numbers are also printed to the Results window), figures a
 | Table 2 wages and weekly earnings | `tab02_wages.do` | stacked DiD with individual controls, earnings weights |
 | Figure 3 wage event study by age | `fig03_wage_eventstudy.do` | |
 | Table 3 school-work status | `tab03_schoolwork.do` | six outcomes x three age groups |
+| Table 3b hours and full/part-time | `tab03b_hours.do` | usual hours (all teens, employed teens), full-time and part-time shares |
 | Figure 4 school-work event study by age | `fig04_schoolwork_eventstudy.do` | six panels |
+| Figure 4b hours and full/part-time | `fig04b_hours_eventstudy.do` | event studies for the four hours outcomes by age |
 | Table 4 by poverty status | `tab04_poverty.do` | family income below / at or above the official poverty threshold for the household's size |
 | Table 4, alternative split | `tab04_income.do` | family income below / at or above $50,000 |
 | Figure 5 by poverty status | `fig05_poverty_eventstudy.do` | event studies by poverty status, ages 16-19 |
@@ -39,6 +41,8 @@ parentheses; the same numbers are also printed to the Results window), figures a
 | Figure 6 event study by sex | `fig06_sex_eventstudy.do` | ages 16-19 |
 | Table 6 by race, five groups | `tab06_race5.do` | white, Black, Hispanic, Asian or Pacific Islander, other |
 | Table 6, alternative split | `tab06_race.do` | non-Hispanic white versus all other |
+| Table by metropolitan status | `tabU_urban_rural.do` | teens in and outside metropolitan areas (CPS METRO) |
+| Figure by metropolitan status | `figU_urban_rural_eventstudy.do` | event studies in and outside metropolitan areas, ages 16-19 |
 | Figure 7 by race, five groups | `fig07_race5_eventstudy.do` | event studies for the five groups, ages 16-19 |
 | Figure 7, alternative split | `fig07_race_eventstudy.do` | white versus all other, ages 16-19 |
 | Table 7 robustness | `tab07_robustness.do` | eleven variants incl. the state design and strict controls |
@@ -95,6 +99,13 @@ Race and ethnicity (Step 1 of every file) is in five groups: Hispanic of any rac
 alone; Black alone or white-Black; Asian or Pacific Islander alone, with white, or with each other; and other (American
 Indian, other race, white-American Indian, two or more minority races, three or more races, unspecified multiracial).
 The same five groups are the race fixed effects in every regression with controls.
+
+Hours and full-time status (Step 1): `hours` is usual weekly hours at all jobs (UHRSWORKT), 0 for teens not employed
+and missing when hours vary; `hours_emp` is the same among the employed, and its cells are weighted by the employed
+teens in the cell (`nemp`); `fulltime` and `parttime` are shares of all teens employed and usually working 35 or more
+hours (WKSTAT 11-13, 21) or fewer (14, 15, 22, 41, 42). Metropolitan status is CPS METRO: 2-4 in a metropolitan area,
+1 outside, 0 not identifiable (excluded). County units are all metropolitan, so the non-metropolitan estimates use the
+state-remainder events only.
 
 Poverty status (Step 1 of every file) is the midpoint of the CPS family income bracket divided by the Census
 weighted-average poverty threshold for a household of that size in that year, from `data/raw/poverty_thresholds.csv`

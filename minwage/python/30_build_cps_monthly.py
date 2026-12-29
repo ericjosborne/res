@@ -33,6 +33,10 @@ for ch in pd.read_csv(src, usecols=cols, chunksize=2_000_000):
     d["inlf"] = (ch.LABFORCE == 2).astype(np.int8); d["unemp"] = ch.EMPSTAT.between(20, 22).astype(np.int8)
     d["hours"] = ch.UHRSWORKT.where(ch.UHRSWORKT < 997, np.nan).where(d.employed == 1, 0.0)
     d["hs_grad"] = (ch.EDUC >= 73).astype(np.int8)
+    d["wkstat"] = ch.WKSTAT                                # full/part-time status: 11-13, 21 usually full-time; 14, 15, 22, 41, 42 usually part-time
+    d["fulltime"] = (d.employed * ch.WKSTAT.isin([11, 12, 13, 21])).astype(np.int8)       # employed, usually 35+ hours
+    d["parttime"] = (d.employed * ch.WKSTAT.isin([14, 15, 22, 41, 42])).astype(np.int8)   # employed, usually under 35 hours
+    d["hours_emp"] = d.hours.where(d.employed == 1)        # usual weekly hours among the employed (missing if not employed or hours vary)
     d["org"] = (ch.ELIGORG == 1).astype(np.int8); d["earnwt"] = ch.EARNWT
     hw = ch.HOURWAGE.where(ch.HOURWAGE < 999); hw2 = ch.HOURWAGE2.where(ch.HOURWAGE2 < 999) if "HOURWAGE2" in ch else np.nan
     d["hourwage"] = hw.fillna(hw2); d["paidhour"] = (ch.PAIDHOUR == 2).astype(np.int8)
