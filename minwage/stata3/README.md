@@ -31,8 +31,10 @@ parentheses; the same numbers are also printed to the Results window), figures a
 | Figure 3 wage event study by age | `fig03_wage_eventstudy.do` | |
 | Table 3 school-work status | `tab03_schoolwork.do` | six outcomes x three age groups |
 | Figure 4 school-work event study by age | `fig04_schoolwork_eventstudy.do` | six panels |
-| Table 4 by family income | `tab04_income.do` | below / at or above $50,000 |
-| Figure 5 event study by family income | `fig05_income_eventstudy.do` | ages 16-19 |
+| Table 4 by poverty status | `tab04_poverty.do` | family income below / at or above the official poverty threshold for the household's size |
+| Table 4, alternative split | `tab04_income.do` | family income below / at or above $50,000 |
+| Figure 5 by poverty status | `fig05_poverty_eventstudy.do` | event studies by poverty status, ages 16-19 |
+| Figure 5, alternative split | `fig05_income_eventstudy.do` | event studies by the $50,000 line, ages 16-19 |
 | Table 5 by sex | `tab05_sex.do` | |
 | Figure 6 event study by sex | `fig06_sex_eventstudy.do` | ages 16-19 |
 | Table 6 by race | `tab06_race.do` | non-Hispanic white vs all other |
@@ -86,5 +88,11 @@ falls entirely inside them.
 The placebo file writes out the paper's own estimator (equation 6: differences of weighted means by relative year,
 events weighted by treated teen population) as a short program, because it has to run a few thousand times; the
 leave-one-state-out file uses the regression, as Table 7 does.
+
+Poverty status (Step 1 of every file) is the midpoint of the CPS family income bracket divided by the Census
+weighted-average poverty threshold for a household of that size in that year, from `data/raw/poverty_thresholds.csv`
+(2010-2021 as published, 2022-2025 carried forward with the CPI; verify against the Census table before publication).
+Household size is the number of CPS records in the household that month. If `data/clean/teens_stata3.dta` was built
+by an earlier version of these files it lacks these variables; the files say so and ask you to delete it.
 
 These files were written without access to Stata and have not been executed; syntax was kept to plain commands.

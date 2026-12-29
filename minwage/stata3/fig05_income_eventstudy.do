@@ -1,5 +1,5 @@
 *==============================================================================
-* fig05_income_eventstudy.do -- Figure 5: event-time effects on the school-work shares by family income, ages 16-19.
+* fig05_income_eventstudy.do -- Alternative to Figure 5: event-time effects on the school-work shares by family income, ages 16-19.
 *
 *   This file stands alone: it reads the raw data, builds everything it needs, and writes the output.
 *   Before running:  set Stata's working directory to the minwage/ folder (File > Change Working Directory...)
@@ -29,7 +29,9 @@ if _rc != 0 {
         exit 601
     }
     import delimited "data/raw/monthly/cps_00091.csv", clear varnames(1) case(lower)
-    keep if inrange(age, 16, 19) & inrange(year, 2010, 2025)
+    keep if inrange(year, 2010, 2025)
+    bysort year month serial: gen hhsize = _N                // persons in the household this month, for the poverty threshold
+    keep if inrange(age, 16, 19)
     drop if schlcoll == 0                                    // not asked the school question
     gen ym = year * 12 + month - 1                           // month counter (January 2010 = 24120), to count months between dates
 
@@ -52,6 +54,24 @@ if _rc != 0 {
     gen finc     = cond(faminc < 900, faminc, 999)           // family income bracket code; 999 = not reported
     gen lowinc   = faminc <= 740                             // family income below $50,000
     gen highinc  = inrange(faminc, 820, 899)                 // family income $50,000 or more
+
+    * poverty status: the midpoint of the family income bracket against the official poverty threshold for a
+    * household of this size in this year (Census weighted-average thresholds, data/raw/poverty_thresholds.csv)
+    preserve
+        import delimited "data/raw/poverty_thresholds.csv", clear varnames(1)
+        keep year hhsize threshold
+        rename hhsize hhsize9                                // 9 = nine or more persons
+        tempfile thresholds
+        save `thresholds'
+    restore
+    gen hhsize9 = min(hhsize, 9)
+    merge m:1 year hhsize9 using `thresholds', keep(master match) nogen
+    recode faminc (100 = 2500) (210 = 6250) (300 = 8750) (430 = 11250) (470 = 13750) (500 = 17500) (600 = 22500) ///
+                  (710 = 27500) (720 = 32500) (730 = 37500) (740 = 45000) (820 = 55000) (830 = 67500) (841 = 87500) ///
+                  (842 = 125000) (843 = 175000) (else = .), gen(inc_mid)            // bracket midpoints; top bracket \$150,000+
+    gen povratio = inc_mid / threshold                       // family income as a multiple of the poverty line; missing if not reported
+    gen poor     = povratio < 1 if !missing(povratio)        // 1 = below the poverty line, 0 = at or above
+    drop hhsize9 threshold inc_mid
 
     * wages: outgoing rotation groups only (a quarter of the sample), with the earnings weight
     gen org = eligorg == 1
@@ -81,7 +101,7 @@ if _rc != 0 {
     rename wtfinl weight
     gen band = cond(age <= 17, 1, 2)                         // 1 = ages 16-17, 2 = ages 18-19
 
-    keep year month ym state_fips geo age band weight earnwt female black hispanic white race4 finc lowinc highinc ///
+    keep year month ym state_fips geo age band weight earnwt female black hispanic white race4 finc lowinc highinc hhsize povratio poor ///
          enrolled employed inlf hours enr_emp enr_only emp_only neither org hourwage_c log_wage log_earnweek
     compress
     save "data/clean/teens_stata3.dta", replace
@@ -109,6 +129,12 @@ save `events'
 *   Wage outcomes use the earnings weight and only the outgoing rotation groups.
 *------------------------------------------------------------------------------
 use "data/clean/teens_stata3.dta", clear
+capture confirm variable poor
+if _rc != 0 {
+    display as error "data/clean/teens_stata3.dta was built by an earlier version of these files and has no poverty variables."
+    display as error "Delete it and run this file again; it is rebuilt from the extract."
+    exit 111
+}
 gen grp = cond(lowinc == 1, 1, cond(highinc == 1, 2, .))    // 1 = family income below $50,000, 2 = $50,000 or more
 drop if missing(grp)                                         // income not reported
 preserve

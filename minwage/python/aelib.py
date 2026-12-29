@@ -138,3 +138,22 @@ def style_axes(ax):
     ax.set_axisbelow(True)
     ax.xaxis.label.set_color(INK2); ax.yaxis.label.set_color(INK2)
     ax.title.set_color(INK)
+
+
+# ---------------------------------------------------------------- poverty status from the CPS family income bracket
+FAMINC_MID = {100: 2500, 210: 6250, 300: 8750, 430: 11250, 470: 13750, 500: 17500, 600: 22500, 710: 27500, 720: 32500,
+              730: 37500, 740: 45000, 820: 55000, 830: 67500, 841: 87500, 842: 125000, 843: 175000}
+
+def poverty_ratio(d, path=None):
+    """Family income relative to the official poverty threshold: the midpoint of the CPS family income bracket (FAMINC,
+    the past 12 months) divided by the Census weighted-average threshold for the household's size in that year
+    (data/raw/poverty_thresholds.csv; sizes of 9 or more use the 9+ threshold).  NaN where income is not reported.
+    Needs columns year, faminc, hhsize.  Below 1 = below the poverty line."""
+    import pandas as pd, numpy as np
+    from pathlib import Path
+    path = path or Path(__file__).resolve().parents[1] / "data" / "raw" / "poverty_thresholds.csv"
+    T = pd.read_csv(path); th = {(r.year, r.hhsize): r.threshold for r in T.itertuples()}
+    size = d.hhsize.clip(upper=9).fillna(0).astype(int)
+    thresh = pd.Series([th.get((y, s), np.nan) for y, s in zip(d.year, size)], index=d.index)
+    mid = d.faminc.map(FAMINC_MID)
+    return mid / thresh

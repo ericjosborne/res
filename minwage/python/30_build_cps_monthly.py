@@ -11,14 +11,16 @@ from pathlib import Path
 import numpy as np, pandas as pd
 PF = Path(__file__).resolve().parents[1]; RAW = PF / "data" / "raw" / "monthly"; CLEAN = PF / "data" / "clean"
 src = sorted(RAW.glob("cps_*.csv.gz"))[-1]
-cols = ["YEAR", "MONTH", "STATEFIP", "COUNTY", "METRO", "FAMINC", "WTFINL", "CPSIDP", "MISH", "AGE", "SEX", "RACE", "HISPAN", "NATIVITY",
+cols = ["YEAR", "MONTH", "SERIAL", "PERNUM", "STATEFIP", "COUNTY", "METRO", "FAMINC", "WTFINL", "CPSIDP", "MISH", "AGE", "SEX", "RACE", "HISPAN", "NATIVITY",
         "MARST", "RELATE", "EMPSTAT", "LABFORCE", "UHRSWORKT", "UHRSWORK1", "WKSTAT", "CLASSWKR", "EDUC", "SCHLCOLL",
         "ELIGORG", "EARNWT", "PAIDHOUR", "HOURWAGE", "HOURWAGE2", "EARNWEEK", "EARNWEEK2", "UHRSWORKORG"]
-out = CLEAN / "cps_monthly_1624.csv.gz"; parts = []; n_in = 0
+out = CLEAN / "cps_monthly_1624.csv.gz"; parts = []; n_in = 0; hh_parts = []
 for ch in pd.read_csv(src, usecols=cols, chunksize=2_000_000):
-    n_in += len(ch); ch = ch[ch.AGE.between(16, 24) & ch.YEAR.between(2010, 2025)]   # analysis window: January 2010 to December 2025, for every estimate, table and figure
+    n_in += len(ch); ch = ch[ch.YEAR.between(2010, 2025)]
+    hh_parts.append(ch.groupby(["YEAR", "MONTH", "SERIAL"]).size().rename("hhsize").reset_index())   # persons per household-month (summed over chunk boundaries below)
+    ch = ch[ch.AGE.between(16, 24)]   # analysis window: January 2010 to December 2025, for every estimate, table and figure
     d = pd.DataFrame({"year": ch.YEAR, "month": ch.MONTH, "state_fips": ch.STATEFIP, "county": ch.COUNTY, "metro": ch.METRO, "faminc": ch.FAMINC,
-                      "weight": ch.WTFINL, "cpsidp": ch.CPSIDP, "mish": ch.MISH, "age": ch.AGE, "female": (ch.SEX == 2).astype(np.int8),
+                      "serial": ch.SERIAL, "weight": ch.WTFINL, "cpsidp": ch.CPSIDP, "mish": ch.MISH, "age": ch.AGE, "female": (ch.SEX == 2).astype(np.int8),
                       "black": (ch.RACE == 200).astype(np.int8), "hispanic": ch.HISPAN.between(1, 899).astype(np.int8), "white": ((ch.RACE == 100) & ~ch.HISPAN.between(1, 899)).astype(np.int8), "asian": ((ch.RACE == 651) & ~ch.HISPAN.between(1, 899)).astype(np.int8), "foreign_born": (ch.NATIVITY == 5).astype(np.int8),
                       "relate": ch.RELATE, "educ": ch.EDUC, "schlcoll": ch.SCHLCOLL})
     d["enrolled"] = ch.SCHLCOLL.between(1, 4).astype(np.int8); d.loc[ch.SCHLCOLL == 0, "enrolled"] = -1
@@ -34,6 +36,8 @@ for ch in pd.read_csv(src, usecols=cols, chunksize=2_000_000):
     d["earnweek"] = ew.fillna(ew2); d["hours_org"] = ch.UHRSWORKORG.where(ch.UHRSWORKORG < 997)
     parts.append(d); print(f"read {n_in:,} rows; kept {sum(len(p) for p in parts):,}", flush=True)
 d = pd.concat(parts, ignore_index=True)
+hh = pd.concat(hh_parts, ignore_index=True).groupby(["YEAR", "MONTH", "SERIAL"]).hhsize.sum().reset_index().rename(columns={"YEAR": "year", "MONTH": "month", "SERIAL": "serial"})
+d = d.merge(hh, on=["year", "month", "serial"], how="left"); del d["serial"]   # household size, for the poverty threshold
 d = d[d.enrolled >= 0]                                  # SCHLCOLL universe (drops a handful of NIU)
 d["ym"] = d.year * 12 + d.month - 1                    # month index
 enr = d[d.age.between(16, 19)]
