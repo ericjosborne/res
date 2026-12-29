@@ -24,6 +24,8 @@ def run32(r):
     return tag, p.returncode
 
 def run51():
+    f = TAB / "mw_stacked_controls.csv"
+    if f.exists() and {"pov_below", "pov_above"} <= set(pd.read_csv(f).group): return "51", 0     # already done
     p = subprocess.run([sys.executable, str(PF / "python" / "51_stacked_controls.py"), "--groups=pov_below,pov_above", "--outcomes=" + ",".join(OUT)], capture_output=True, text=True, cwd=PF)
     print(p.stdout[-3000:]); print(p.stderr[-1500:] if p.returncode else "")
     return "51", p.returncode
