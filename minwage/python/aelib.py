@@ -157,3 +157,16 @@ def poverty_ratio(d, path=None):
     thresh = pd.Series([th.get((y, s), np.nan) for y, s in zip(d.year, size)], index=d.index)
     mid = d.faminc.map(FAMINC_MID)
     return mid / thresh
+
+
+def exposure_groups(d, path=None):
+    """Exposure terciles from 62_exposure.py, merged on age group x sex x race5 x poverty x metro.  Returns a DataFrame
+    with columns exp_terc (exposed share: bite x hourly-paid rate) and bite_terc (bite alone), 1 = least, 3 = most
+    exposed third within the age group; NaN where the cell was unassigned.  Needs year, age, female, race5, faminc, hhsize, metro."""
+    import pandas as pd, numpy as np
+    from pathlib import Path
+    path = path or Path(__file__).resolve().parents[1] / "data" / "clean" / "exposure_cells.csv"
+    c = pd.read_csv(path)[["band", "female", "race5", "poor", "urban", "tercile", "tercile_bite"]].rename(columns={"tercile": "exp_terc", "tercile_bite": "bite_terc"})
+    k = pd.DataFrame({"band": np.where(d.age <= 17, "16-17", "18-19"), "female": d.female.values, "race5": d.race5.values, "poor": (poverty_ratio(d) < 1).astype(int).values,
+                      "urban": np.where(d.metro.isin([2, 3, 4]), 1, np.where(d.metro == 1, 0, -1))}, index=d.index)
+    return k.merge(c, on=["band", "female", "race5", "poor", "urban"], how="left").set_index(k.index)[["exp_terc", "bite_terc"]]

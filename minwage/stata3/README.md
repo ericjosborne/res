@@ -43,6 +43,8 @@ parentheses; the same numbers are also printed to the Results window), figures a
 | Table 6, alternative split | `tab06_race.do` | non-Hispanic white versus all other |
 | Table by metropolitan status | `tabU_urban_rural.do` | teens in and outside metropolitan areas (CPS METRO) |
 | Figure by metropolitan status | `figU_urban_rural_eventstudy.do` | event studies in and outside metropolitan areas, ages 16-19 |
+| Table, most vs least exposed teens | `tabE_exposure.do`, `tabE_bite.do` | top vs bottom exposure tercile within age group, by the exposed share and by the bite |
+| Figure, most vs least exposed teens | `figE_exposure_eventstudy.do`, `figE_bite_eventstudy.do` | event studies for the two exposure groups, ages 16-19 |
 | Figure 7 by race, five groups | `fig07_race5_eventstudy.do` | event studies for the five groups, ages 16-19 |
 | Figure 7, alternative split | `fig07_race_eventstudy.do` | white versus all other, ages 16-19 |
 | Table 7 robustness | `tab07_robustness.do` | eleven variants incl. the state design and strict controls |
@@ -106,6 +108,12 @@ teens in the cell (`nemp`); `fulltime` and `parttime` are shares of all teens em
 hours (WKSTAT 11-13, 21) or fewer (14, 15, 22, 41, 42). Metropolitan status is CPS METRO: 2-4 in a metropolitan area,
 1 outside, 0 not identifiable (excluded). County units are all metropolitan, so the non-metropolitan estimates use the
 state-remainder events only.
+
+Exposure to the minimum wage (Step 1): for each cell of age group x sex x race/ethnicity x poverty x metro, the bite
+is the share of hourly-paid workers earning within 10 percent of their unit's effective minimum that month, and the
+exposed share is the bite times the cell's hourly-paid employment rate among teens in their outgoing rotation months.
+Teens are split into weighted terciles of each measure within their age group; the exposure files compare the top
+and bottom thirds.
 
 Poverty status (Step 1 of every file) is the midpoint of the CPS family income bracket divided by the Census
 weighted-average poverty threshold for a household of that size in that year, from `data/raw/poverty_thresholds.csv`

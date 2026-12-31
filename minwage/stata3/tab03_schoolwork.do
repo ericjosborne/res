@@ -117,7 +117,45 @@ if _rc != 0 {
     rename wtfinl weight
     gen band = cond(age <= 17, 1, 2)                         // 1 = ages 16-17, 2 = ages 18-19
 
-    keep year month ym state_fips geo age band weight earnwt female black hispanic white race5 finc lowinc highinc hhsize povratio poor metro urban ///
+    * exposure to the minimum wage.  For each demographic cell (age group x sex x race5 x poverty x metro): the bite,
+    * the share of its hourly-paid workers earning within 10 percent of their unit's effective minimum that month, and
+    * the exposed share, the bite times the cell's hourly-paid employment rate (measured among teens in their outgoing
+    * rotation months, mish 4 and 8, where the earnings questions are asked).  Teens are then split into weighted
+    * terciles of each measure within their age group: 1 = least exposed third, 3 = most exposed third.
+    preserve
+        import delimited "data/raw/minwage/unit_mw_monthly.csv", clear varnames(1)
+        gen ym_n = real(substr(ym, 1, 4)) * 12 + real(substr(ym, 6, 2)) - 1
+        drop ym
+        rename (unit ym_n) (geo ym)
+        keep geo ym mw
+        tempfile unitmw
+        save `unitmw'
+    restore
+    merge m:1 geo ym using `unitmw', keep(master match) nogen
+    gen rot    = inlist(mish, 4, 8)                          // outgoing rotation months
+    gen hourly = org == 1 & paidhour == 2 & hourwage_c > 0 & !missing(hourwage_c)   // hourly-paid worker with a wage
+    gen near   = hourly * (hourwage_c <= 1.1 * mw)           // ... earning within 10 percent of the minimum
+    gen metro3 = cond(missing(urban), -1, urban)
+    gen double w_near = near * earnwt
+    gen double w_hour = hourly * earnwt
+    gen double w_rot  = rot * weight
+    gen double w_rh   = rot * hourly * weight
+    foreach v in w_near w_hour w_rot w_rh hourly {
+        bysort band female race5 poor metro3: egen double s_`v' = total(`v')
+    }
+    gen bite        = s_w_near / s_w_hour if s_hourly >= 30     // cells with fewer than 30 hourly workers left unassigned
+    gen hourly_rate = s_w_rh / s_w_rot
+    gen exposure    = bite * hourly_rate
+    foreach m in bite exposure {
+        gen `m'_terc = .
+        foreach b in 1 2 {
+            _pctile `m' [pw = weight] if band == `b' & !missing(`m'), p(33.33 66.67)
+            replace `m'_terc = cond(`m' < r(r1), 1, cond(`m' < r(r2), 2, 3)) if band == `b' & !missing(`m')
+        }
+    }
+    drop rot hourly near metro3 w_near w_hour w_rot w_rh s_w_near s_w_hour s_w_rot s_w_rh s_hourly mw
+
+    keep year month ym state_fips geo age band weight earnwt female black hispanic white race5 finc lowinc highinc hhsize povratio poor metro urban bite exposure bite_terc exposure_terc ///
          enrolled employed inlf hours hours_emp fulltime parttime enr_emp enr_only emp_only neither org hourwage_c log_wage log_earnweek
     compress
     save "data/clean/teens_stata3.dta", replace

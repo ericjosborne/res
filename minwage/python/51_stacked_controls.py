@@ -30,6 +30,8 @@ if "--tables" not in sys.argv:
     d["pov200_below"] = (pr < 2).astype(int); d["pov200_above"] = (pr >= 2).astype(int)
     for k, nm in enumerate(["r_white", "r_black", "r_hispanic", "r_asian", "r_other"], 1): d[nm] = (d.race5 == k).astype(int)   # five-group race (30_build)
     d["urban"] = d.metro.isin([2, 3, 4]).astype(int); d["rural"] = (d.metro == 1).astype(int)   # CPS METRO; 0 = not identifiable is in neither
+    from aelib import exposure_groups
+    eg = exposure_groups(d); d["exp_high"] = (eg.exp_terc == 3).astype(int); d["exp_low"] = (eg.exp_terc == 1).astype(int); d["bite_high"] = (eg.bite_terc == 3).astype(int); d["bite_low"] = (eg.bite_terc == 1).astype(int)
     d["nohs_school"] = ((d.hs_grad == 0) & ((d.month <= 5) | (d.month >= 9))).astype(int)
     def wcuts(P):                                          # within-year cuts of the family income category among 16-19 year olds (missing excluded): each bracket goes to the side that brings the cumulative share closest to the target
         out = {}

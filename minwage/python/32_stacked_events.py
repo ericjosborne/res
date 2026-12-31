@@ -26,14 +26,18 @@ ap.add_argument("--events", default="post2009", help="post2009 (events from 2010
 ap.add_argument("--controls", default="clean", help="clean (no state-driven rise in window) | strict (no rise of any kind) | federal (federal-floor states only) | cleanlocal (clean, and control teens in counties with a local minimum above the state rate, or of unknown county in a state-month with one, dropped)")
 ap.add_argument("--treated", default="all", help="all | nolocal (identified counties without a local minimum) | localonly (identified counties with a local minimum above the state rate)")
 ap.add_argument("--B", type=int, default=199); ap.add_argument("--equal", action="store_true", help="equal weight per event (default: treated teen population)")
-ap.add_argument("--ses", default=None, help="pov_below | pov_above: family income below / at or above the official poverty threshold for the household's size (bracket midpoint vs the Census weighted-average threshold; aelib.poverty_ratio); pov200_below | pov200_above: the same at twice the threshold; rel_low | rel_high: family income below / at or above the within-year weighted median category among 16-19 year olds (missing excluded); rel_q1..rel_q4: within-year weighted quartiles; rel_t1..rel_t3: terciles")
+ap.add_argument("--ses", default=None, help="exp_high | exp_low: most / least exposed third of teens within their age group by the exposed share (bite x hourly-paid rate of their demographic cell, 62_exposure.py); bite_high | bite_low: the same by the bite alone; pov_below | pov_above: family income below / at or above the official poverty threshold for the household's size (bracket midpoint vs the Census weighted-average threshold; aelib.poverty_ratio); pov200_below | pov200_above: the same at twice the threshold; rel_low | rel_high: family income below / at or above the within-year weighted median category among 16-19 year olds (missing excluded); rel_q1..rel_q4: within-year weighted quartiles; rel_t1..rel_t3: terciles")
 ap.add_argument("--query", default=None); ap.add_argument("--tag", default=None); ap.add_argument("--min_post", type=int, default=12, help="events need this many post months in the data")
 ap.add_argument("--placebo_reps", type=int, default=0, help="placebo check: this many draws in which every event is reassigned to one of its own clean control units (a unit in another state, untreated in the window), keeping the event dates, the window, the remaining controls and the weights; writes <tag>_placebo.csv with the post- and pre-period averages of each draw")
 a = ap.parse_args()
 
 d = pd.read_csv(CLEAN / "cps_monthly_1624.csv.gz", usecols=lambda c: c in {"year", "month", "ym", "state_fips", "county", "weight", "earnwt", "age", "female", "black", "hispanic", "white", "foreign_born", "faminc", "hhsize", "race5", "relate",
                                                                             "enrolled", "enr_hs", "enr_college", "enr_ft", "employed", "atwork", "inlf", "unemp", "hours", "hours_emp", "fulltime", "parttime", "metro", "hs_grad", "org", "hourwage", "paidhour", "earnweek", "hours_org"})
-if a.ses and a.ses.startswith("pov"):
+if a.ses and (a.ses.startswith("exp_") or a.ses.startswith("bite_")):
+    sys.path.insert(0, str(PF / "python")); from aelib import exposure_groups
+    g = exposure_groups(d)["exp_terc" if a.ses.startswith("exp_") else "bite_terc"]
+    d = d[g == (3 if a.ses.endswith("high") else 1)]                 # most / least exposed third within the age group (62_exposure.py)
+elif a.ses and a.ses.startswith("pov"):
     sys.path.insert(0, str(PF / "python")); from aelib import poverty_ratio
     cut = 2.0 if a.ses.startswith("pov200") else 1.0; ratio = poverty_ratio(d)
     d = d[ratio.notna() & ((ratio < cut) if a.ses.endswith("below") else (ratio >= cut))]
